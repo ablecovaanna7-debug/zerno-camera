@@ -135,7 +135,7 @@ button:focus-visible,.can:focus-visible{outline:2px solid var(--led);outline-off
     <h1>Зерно</h1>
     <p>Снимайте как на плёнку: зерно, тёплые засветы и дата в углу.</p>
     <button class="big" id="bStart">Включить камеру</button>
-    <button class="ghost" id="bFile">Проявить фото из галереи</button>
+    <button class="ghost" id="bFile">Снять или выбрать фото</button>
     <div id="err" hidden></div>
    </div>
   </div>
@@ -323,7 +323,7 @@ async function startCamera(){
   $('start').hidden = true;
   setupZoom();
  }catch(e){
-  if(e && e.name === 'NotAllowedError') showErr('Доступ к камере не дали. Разрешите камеру в настройках сайта или проявите фото из галереи.');
+  if(e && e.name === 'NotAllowedError') showErr('Камера здесь не включилась. В приложении Claude она не работает: откройте ссылку в Safari. Если Safari спросит разрешение, нажмите «Разрешить», а потом «Включить камеру» ещё раз. А пока можно снять кнопкой ниже.');
   else if(e && e.name === 'NotFoundError') showErr('Камера не найдена. Можно проявить фото из галереи.');
   else showErr('Камера не запустилась. Попробуйте ещё раз или проявите фото из галереи.');
  }
