@@ -100,7 +100,7 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 <body>
 <div id="app">
  <header id="top">
-  <div id="brand">ЗЕРНО <small id="ver">v4</small></div>
+  <div id="brand">ЗЕРНО <small id="ver">v5</small></div>
   <button class="ic" id="tFlash" aria-pressed="false" aria-label="Вспышка"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></button>
   <button class="ic" id="tDate" aria-pressed="false" aria-label="Дата на снимке"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
   <div id="mode" role="radiogroup" aria-label="Режим">
@@ -140,9 +140,9 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 <section class="sheet" id="viewer" aria-label="Снимок">
  <div class="bar"><button class="x" id="vClose" aria-label="Закрыть">‹</button><h2>Снимок</h2><button class="ghost" id="vAll">Все снимки</button></div>
  <div id="shot"><img id="vImg" alt="Снимок"></div>
- <p id="hint">Можно и так: нажмите на снимок, подержите и выберите «Сохранить в Фото».</p>
+ <p id="hint">В открывшемся меню выберите «Сохранить изображение». Или подержите палец на снимке.</p>
  <div class="acts">
-  <button class="big" id="vSave">Сохранить</button>
+  <button class="big" id="vSave">Сохранить в «Фото»</button>
   <button class="ghost" id="vDel">Удалить</button>
  </div>
 </section>
@@ -329,6 +329,12 @@ function makeGL(canvas, keep){
   draw(src, sw, sh, w, h, crop, o){
    if(canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
    gl.viewport(0, 0, w, h);
+   // WebGL ignores the flip for ImageBitmap, and pictures may carry a rotation:
+   // draw anything that is not the live video onto a plain canvas first, upright.
+   if(!(src instanceof HTMLVideoElement)){
+    const c2 = document.createElement('canvas'); c2.width = sw; c2.height = sh;
+    c2.getContext('2d').drawImage(src, 0, 0, sw, sh); src = c2;
+   }
    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
    gl.uniform4f(u.c, crop[0], crop[1], crop[2], crop[3]);
    gl.uniform2f(u.tx, 1 / sw, 1 / sh);
