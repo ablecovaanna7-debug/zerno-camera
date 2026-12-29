@@ -100,7 +100,7 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
 <body>
 <div id="app">
  <header id="top">
-  <div id="brand">ЗЕРНО <small id="ver">v7</small></div>
+  <div id="brand">ЗЕРНО <small id="ver">v8</small></div>
   <button class="ic" id="tFlash" aria-pressed="false" aria-label="Вспышка"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></button>
   <button class="ic" id="tDate" aria-pressed="false" aria-label="Дата на снимке"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
   <button class="ic" id="tLens" hidden aria-label="Объектив" style="font-size:13px;font-weight:700;color:var(--ink)">1×</button>
@@ -230,7 +230,7 @@ varying vec2 v;
 uniform sampler2D t;
 uniform vec4 c;
 uniform vec2 tx, res;
-uniform float mir, bw, tm, fl, ev, wb, byp;
+uniform float mir, bw, tm, fl, ev, wb, byp, tor;
 float rnd(vec2 p, float s){ return fract(sin(dot(p + s, vec2(127.1, 311.7))) * 43758.5453123); }
 float lum(vec3 c){ return dot(c, vec3(.2126, .7152, .0722)); }
 ${curveGLSL(L.curve)}
@@ -261,9 +261,11 @@ void main(){
  vec2 q = v - .5;
  // exposure in linear light (EV), mild flash in the centre, white balance
  float evx = ev + (fl > .5 ? .25 + .55 * (1. - smoothstep(0., .6, length(q))) : 0.);
+ // a phone torch is a hot spot in the middle: tone it down and open up the edges
+ if(tor > .5) evx += -.35 * (1. - smoothstep(0., .45, length(q))) + .35 * smoothstep(.2, .7, length(q));
  col *= exp2(evx / 2.2);
  col *= vec3(1. + .03 * wb, 1. + .005 * wb, 1. - .035 * wb);
- if(fl > .5) col *= vec3(.94, 1., 1.07);   // flash light is neutral, not room-warm
+ if(fl > .5 || tor > .5) col *= vec3(.93, 1., 1.08);   // flash light is neutral, not room-warm
  // exposure, temperature, tint
  col = clamp(col * ${V3(L.warm)}, 0., 1.);
  // colour
@@ -295,7 +297,7 @@ void main(){
   col = vec3(mix(y, smoothstep(.04, .96, y), .55));
  }
  col = col * ${F(1 - L.lift)} + ${F(L.lift)};
- if(fl > .5) col = col * .95 + .05;      // flash fills the shadows
+ if(fl > .5 || tor > .5) col = col * .95 + .05;      // flash fills the shadows
  col = clamp(col, 0., 1.);
  // grain
  {
@@ -341,7 +343,7 @@ function makeGL(canvas, keep){
  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
  const U = n => gl.getUniformLocation(prog, n);
- const u = {c:U('c'), tx:U('tx'), mir:U('mir'), bw:U('bw'), tm:U('tm'), fl:U('fl'), res:U('res'), ev:U('ev'), wb:U('wb'), byp:U('byp')};
+ const u = {c:U('c'), tx:U('tx'), mir:U('mir'), bw:U('bw'), tm:U('tm'), fl:U('fl'), res:U('res'), ev:U('ev'), wb:U('wb'), byp:U('byp'), tor:U('tor')};
  gl.uniform1i(U('t'), 0);
  return {
   gl,
@@ -359,7 +361,7 @@ function makeGL(canvas, keep){
    gl.uniform2f(u.tx, 1 / sw, 1 / sh);
    gl.uniform1f(u.mir, o.mirror ? 1 : 0); gl.uniform1f(u.bw, o.bw ? 1 : 0);
    gl.uniform1f(u.tm, o.seed); gl.uniform1f(u.fl, o.flash ? 1 : 0);
-   gl.uniform2f(u.res, w, h); gl.uniform1f(u.ev, o.ev || 0); gl.uniform1f(u.wb, o.wb || 0); gl.uniform1f(u.byp, o.raw ? 1 : 0);
+   gl.uniform2f(u.res, w, h); gl.uniform1f(u.ev, o.ev || 0); gl.uniform1f(u.wb, o.wb || 0); gl.uniform1f(u.byp, o.raw ? 1 : 0); gl.uniform1f(u.tor, o.torch ? 1 : 0);
    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
  };
@@ -543,6 +545,18 @@ $('zoom').addEventListener('click', async e => {
  const b = e.target.closest('button'); if(!b || !S.track) return;
  try{ await S.track.applyConstraints({advanced:[{zoom:+b.dataset.z}]}); $('zoom').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }catch(_){}
 });
+/* after the torch comes on, wait until the camera has settled: frame brightness stops changing (0,4–1,6 s) */
+async function settle(){
+ const c = document.createElement('canvas'); c.width = 32; c.height = 24;
+ const x = c.getContext('2d', {willReadFrequently:true});
+ const mean = () => { x.drawImage(video, 0, 0, 32, 24); const d = x.getImageData(0, 0, 32, 24).data; let t = 0; for(let i = 0; i < d.length; i += 4) t += d[i] + d[i+1] + d[i+2]; return t / (d.length * .75); };
+ await wait(400);
+ let last = mean(), calm = 0;
+ for(let t = 400; t < 1600 && calm < 2; t += 100){
+  await wait(100); const m = mean();
+  calm = Math.abs(m - last) < Math.max(1.5, last * .015) ? calm + 1 : 0; last = m;
+ }
+}
 async function torch(on){ try{ if(S.track?.getCapabilities?.().torch){ await S.track.applyConstraints({advanced:[{torch:on}]}); return true; } }catch(_){} return false; }
 
 let actx;
@@ -585,8 +599,8 @@ $('shutter').addEventListener('click', async () => {
   click();
   let lit = false;
   if(S.flash && S.facing === 'user'){ const f = $('flashov'); f.style.transition = 'none'; f.style.opacity = 1; await wait(260); lit = 'screen'; }
-  else if(S.flash){ if(await torch(true)){ await wait(700); lit = 'torch'; } }
-  const o = {mirror: S.facing === 'user', bw: S.mode === 'bw', seed: Math.random() * 97, flash: S.flash && lit !== 'torch', date: S.date && !S.raw, when: new Date(), ev: S.ev, wb: S.wb, raw: S.raw};
+  else if(S.flash){ if(await torch(true)){ await settle(); lit = 'torch'; } }
+  const o = {mirror: S.facing === 'user', bw: S.mode === 'bw', seed: Math.random() * 97, flash: S.flash && lit !== 'torch', torch: lit === 'torch', date: S.date && !S.raw, when: new Date(), ev: S.ev, wb: S.wb, raw: S.raw};
   let out = null;
   if(window.ImageCapture && S.track){
    try{
